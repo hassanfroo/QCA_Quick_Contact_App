@@ -196,6 +196,10 @@ private fun ContactQrHubApp() {
             val decodedContent = storage.decodeQrContent(uri)
             if (decodedContent != null) {
                 draftLinkedinContent = decodedContent
+                savedLinkedinContent = decodedContent
+                storage.saveLinkedinContent(decodedContent)
+                editorOpen = false
+                scope.launch { snackbarHostState.showSnackbar("LinkedIn QR saved.") }
             } else {
                 scope.launch { snackbarHostState.showSnackbar("LinkedIn QR could not be read from that image.") }
             }
@@ -209,6 +213,10 @@ private fun ContactQrHubApp() {
             val decodedContent = storage.decodeQrContent(uri)
             if (decodedContent != null) {
                 draftWhatsappContent = decodedContent
+                savedWhatsappContent = decodedContent
+                storage.saveWhatsappContent(decodedContent)
+                editorOpen = false
+                scope.launch { snackbarHostState.showSnackbar("WhatsApp QR saved.") }
             } else {
                 scope.launch { snackbarHostState.showSnackbar("WhatsApp QR could not be read from that image.") }
             }
@@ -502,8 +510,8 @@ private fun EditorWindow(
 ) {
     val saveEnabled = when (selectedPanel) {
         QrPanel.CONTACT -> !isContactDraftEmpty(draftContact)
-        QrPanel.LINKEDIN -> draftLinkedinContent.isNotBlank()
-        QrPanel.WHATSAPP -> draftWhatsappContent.isNotBlank()
+        QrPanel.LINKEDIN -> false
+        QrPanel.WHATSAPP -> false
     }
 
     Dialog(
@@ -580,7 +588,8 @@ private fun EditorWindow(
                         when (selectedPanel) {
                             QrPanel.CONTACT -> ContactEditorPanel(
                                 draft = draftContact,
-                                onDraftChange = onDraftContactChange
+                                onDraftChange = onDraftContactChange,
+                                onSave = onContactSave
                             )
                             QrPanel.LINKEDIN -> ImportedQrEditorPanel(
                                 title = "LinkedIn QR",
@@ -611,7 +620,8 @@ private fun EditorWindow(
 @Composable
 private fun ContactEditorPanel(
     draft: ContactDraft,
-    onDraftChange: (ContactDraft) -> Unit
+    onDraftChange: (ContactDraft) -> Unit,
+    onSave: () -> Unit
 ) {
     val draftQr = remember(draft) {
         if (isContactDraftEmpty(draft)) {
@@ -658,6 +668,16 @@ private fun ContactEditorPanel(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
                     contentScale = ContentScale.FillWidth
                 )
+            }
+
+            Button(
+                onClick = onSave,
+                enabled = !isContactDraftEmpty(draft),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Save Contact QR")
             }
         }
     }
