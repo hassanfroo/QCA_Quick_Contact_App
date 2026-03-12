@@ -8,37 +8,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF005F73),
+    primary = Color(0xFFA51C30),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFB7EDF4),
-    onPrimaryContainer = Color(0xFF001F26),
-    secondary = Color(0xFF0A9396),
+    primaryContainer = Color(0xFFE7C5CB),
+    onPrimaryContainer = Color(0xFF3B0710),
+    secondary = Color(0xFF4B4F56),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFB6F1F2),
-    onSecondaryContainer = Color(0xFF001F20),
-    background = Color(0xFFF7F7F2),
-    onBackground = Color(0xFF161715),
-    surface = Color(0xFFFFFCF4),
-    onSurface = Color(0xFF161715),
-    surfaceVariant = Color(0xFFE1E7E2),
-    onSurfaceVariant = Color(0xFF434844)
+    secondaryContainer = Color(0xFFD9DADD),
+    onSecondaryContainer = Color(0xFF191C20),
+    background = Color(0xFFF4F1F2),
+    onBackground = Color(0xFF121214),
+    surface = Color(0xFFFFFBFC),
+    onSurface = Color(0xFF121214),
+    surfaceVariant = Color(0xFFE2D7D9),
+    onSurfaceVariant = Color(0xFF494548)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7ADBE8),
-    onPrimary = Color(0xFF003640),
-    primaryContainer = Color(0xFF004C5C),
-    onPrimaryContainer = Color(0xFFB7EDF4),
-    secondary = Color(0xFF7AD4D6),
-    onSecondary = Color(0xFF003738),
-    secondaryContainer = Color(0xFF005153),
-    onSecondaryContainer = Color(0xFFB6F1F2),
-    background = Color(0xFF111413),
-    onBackground = Color(0xFFE2E3DE),
-    surface = Color(0xFF181C1A),
-    onSurface = Color(0xFFE2E3DE),
-    surfaceVariant = Color(0xFF434844),
-    onSurfaceVariant = Color(0xFFC3C8C3)
+    primary = Color(0xFFE7A8B2),
+    onPrimary = Color(0xFF650F1D),
+    primaryContainer = Color(0xFFA51C30),
+    onPrimaryContainer = Color(0xFFFFD9DE),
+    secondary = Color(0xFFBEC2C8),
+    onSecondary = Color(0xFF282C31),
+    secondaryContainer = Color(0xFF3A3E44),
+    onSecondaryContainer = Color(0xFFF1F0F4),
+    background = Color(0xFF0C0C0E),
+    onBackground = Color(0xFFF0ECEE),
+    surface = Color(0xFF151517),
+    onSurface = Color(0xFFF0ECEE),
+    surfaceVariant = Color(0xFF474144),
+    onSurfaceVariant = Color(0xFFD0C3C6)
 )
 
 @Composable

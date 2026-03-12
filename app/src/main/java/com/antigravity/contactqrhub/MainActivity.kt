@@ -3,6 +3,7 @@ package com.antigravity.contactqrhub
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -78,13 +79,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.rememberAsyncImagePainter
 import com.antigravity.contactqrhub.ui.theme.ContactQRHubTheme
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,8 +115,10 @@ private data class ContactDraft(
     val fullName: String = "",
     val jobTitle: String = "",
     val company: String = "",
-    val phone: String = "",
-    val email: String = "",
+    val privatePhone: String = "",
+    val workPhone: String = "",
+    val privateEmail: String = "",
+    val workEmail: String = "",
     val website: String = "",
     val linkedinUrl: String = "",
     val address: String = ""
@@ -123,13 +127,14 @@ private data class ContactDraft(
 private class QrStorage(context: Context) {
     private val prefs = context.getSharedPreferences("saved_qr_store", Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
-
     fun loadContact(): ContactDraft = ContactDraft(
         fullName = prefs.getString("contact_fullName", "") ?: "",
         jobTitle = prefs.getString("contact_jobTitle", "") ?: "",
         company = prefs.getString("contact_company", "") ?: "",
-        phone = prefs.getString("contact_phone", "") ?: "",
-        email = prefs.getString("contact_email", "") ?: "",
+        privatePhone = prefs.getString("contact_privatePhone", "") ?: "",
+        workPhone = prefs.getString("contact_workPhone", "") ?: "",
+        privateEmail = prefs.getString("contact_privateEmail", "") ?: "",
+        workEmail = prefs.getString("contact_workEmail", "") ?: "",
         website = prefs.getString("contact_website", "") ?: "",
         linkedinUrl = prefs.getString("contact_linkedinUrl", "") ?: "",
         address = prefs.getString("contact_address", "") ?: ""
@@ -140,35 +145,29 @@ private class QrStorage(context: Context) {
             .putString("contact_fullName", draft.fullName)
             .putString("contact_jobTitle", draft.jobTitle)
             .putString("contact_company", draft.company)
-            .putString("contact_phone", draft.phone)
-            .putString("contact_email", draft.email)
+            .putString("contact_privatePhone", draft.privatePhone)
+            .putString("contact_workPhone", draft.workPhone)
+            .putString("contact_privateEmail", draft.privateEmail)
+            .putString("contact_workEmail", draft.workEmail)
             .putString("contact_website", draft.website)
             .putString("contact_linkedinUrl", draft.linkedinUrl)
             .putString("contact_address", draft.address)
             .apply()
     }
 
-    fun loadLinkedinUri(): String = prefs.getString("linkedin_uri", "") ?: ""
+    fun loadLinkedinContent(): String = prefs.getString("linkedin_content", "") ?: ""
 
-    fun saveLinkedinUri(uri: String) {
-        prefs.edit().putString("linkedin_uri", uri).apply()
+    fun saveLinkedinContent(content: String) {
+        prefs.edit().putString("linkedin_content", content).apply()
     }
 
-    fun loadWhatsappUri(): String = prefs.getString("whatsapp_uri", "") ?: ""
+    fun loadWhatsappContent(): String = prefs.getString("whatsapp_content", "") ?: ""
 
-    fun saveWhatsappUri(uri: String) {
-        prefs.edit().putString("whatsapp_uri", uri).apply()
+    fun saveWhatsappContent(content: String) {
+        prefs.edit().putString("whatsapp_content", content).apply()
     }
 
-    fun storeImportedImage(source: Uri, fileName: String): String? {
-        val destination = File(appContext.filesDir, fileName)
-        return appContext.contentResolver.openInputStream(source)?.use { input ->
-            destination.outputStream().use { output ->
-                input.copyTo(output)
-            }
-            Uri.fromFile(destination).toString()
-        }
-    }
+    fun decodeQrContent(source: Uri): String? = decodeQrFromUri(appContext, source)
 }
 
 @Composable
@@ -184,21 +183,21 @@ private fun ContactQrHubApp() {
     var savedContact by rememberSaveable(stateSaver = ContactDraftSaver) { mutableStateOf(storage.loadContact()) }
     var draftContact by rememberSaveable(stateSaver = ContactDraftSaver) { mutableStateOf(savedContact) }
 
-    var savedLinkedinUri by rememberSaveable { mutableStateOf(storage.loadLinkedinUri()) }
-    var draftLinkedinUri by rememberSaveable { mutableStateOf(savedLinkedinUri) }
+    var savedLinkedinContent by rememberSaveable { mutableStateOf(storage.loadLinkedinContent()) }
+    var draftLinkedinContent by rememberSaveable { mutableStateOf(savedLinkedinContent) }
 
-    var savedWhatsappUri by rememberSaveable { mutableStateOf(storage.loadWhatsappUri()) }
-    var draftWhatsappUri by rememberSaveable { mutableStateOf(savedWhatsappUri) }
+    var savedWhatsappContent by rememberSaveable { mutableStateOf(storage.loadWhatsappContent()) }
+    var draftWhatsappContent by rememberSaveable { mutableStateOf(savedWhatsappContent) }
 
     val linkedinPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val storedUri = storage.storeImportedImage(uri, "linkedin_qr_image")
-            if (storedUri != null) {
-                draftLinkedinUri = storedUri
+            val decodedContent = storage.decodeQrContent(uri)
+            if (decodedContent != null) {
+                draftLinkedinContent = decodedContent
             } else {
-                scope.launch { snackbarHostState.showSnackbar("LinkedIn QR could not be imported.") }
+                scope.launch { snackbarHostState.showSnackbar("LinkedIn QR could not be read from that image.") }
             }
         }
     }
@@ -207,11 +206,11 @@ private fun ContactQrHubApp() {
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val storedUri = storage.storeImportedImage(uri, "whatsapp_qr_image")
-            if (storedUri != null) {
-                draftWhatsappUri = storedUri
+            val decodedContent = storage.decodeQrContent(uri)
+            if (decodedContent != null) {
+                draftWhatsappContent = decodedContent
             } else {
-                scope.launch { snackbarHostState.showSnackbar("WhatsApp QR could not be imported.") }
+                scope.launch { snackbarHostState.showSnackbar("WhatsApp QR could not be read from that image.") }
             }
         }
     }
@@ -277,8 +276,8 @@ private fun ContactQrHubApp() {
                     SavedQrCard(
                         selectedPanel = selectedPanel,
                         savedContact = savedContact,
-                        savedLinkedinUri = savedLinkedinUri,
-                        savedWhatsappUri = savedWhatsappUri
+                        savedLinkedinContent = savedLinkedinContent,
+                        savedWhatsappContent = savedWhatsappContent
                     )
                 }
             }
@@ -287,8 +286,8 @@ private fun ContactQrHubApp() {
                 onClick = {
                     when (selectedPanel) {
                         QrPanel.CONTACT -> draftContact = savedContact
-                        QrPanel.LINKEDIN -> draftLinkedinUri = savedLinkedinUri
-                        QrPanel.WHATSAPP -> draftWhatsappUri = savedWhatsappUri
+                        QrPanel.LINKEDIN -> draftLinkedinContent = savedLinkedinContent
+                        QrPanel.WHATSAPP -> draftWhatsappContent = savedWhatsappContent
                     }
                     editorOpen = true
                 },
@@ -313,8 +312,8 @@ private fun ContactQrHubApp() {
             selectedPanel = selectedPanel,
             draftContact = draftContact,
             onDraftContactChange = { draftContact = it },
-            draftLinkedinUri = draftLinkedinUri,
-            draftWhatsappUri = draftWhatsappUri,
+            draftLinkedinContent = draftLinkedinContent,
+            draftWhatsappContent = draftWhatsappContent,
             onClose = { editorOpen = false },
             onContactSave = {
                 savedContact = draftContact
@@ -329,14 +328,14 @@ private fun ContactQrHubApp() {
                 whatsappPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             onLinkedinSave = {
-                savedLinkedinUri = draftLinkedinUri
-                storage.saveLinkedinUri(draftLinkedinUri)
+                savedLinkedinContent = draftLinkedinContent
+                storage.saveLinkedinContent(draftLinkedinContent)
                 editorOpen = false
                 scope.launch { snackbarHostState.showSnackbar("LinkedIn QR saved and locked in.") }
             },
             onWhatsappSave = {
-                savedWhatsappUri = draftWhatsappUri
-                storage.saveWhatsappUri(draftWhatsappUri)
+                savedWhatsappContent = draftWhatsappContent
+                storage.saveWhatsappContent(draftWhatsappContent)
                 editorOpen = false
                 scope.launch { snackbarHostState.showSnackbar("WhatsApp QR saved and locked in.") }
             },
@@ -353,8 +352,10 @@ private val ContactDraftSaver = androidx.compose.runtime.saveable.listSaver<Cont
             it.fullName,
             it.jobTitle,
             it.company,
-            it.phone,
-            it.email,
+            it.privatePhone,
+            it.workPhone,
+            it.privateEmail,
+            it.workEmail,
             it.website,
             it.linkedinUrl,
             it.address
@@ -365,11 +366,13 @@ private val ContactDraftSaver = androidx.compose.runtime.saveable.listSaver<Cont
             fullName = it.getOrElse(0) { "" },
             jobTitle = it.getOrElse(1) { "" },
             company = it.getOrElse(2) { "" },
-            phone = it.getOrElse(3) { "" },
-            email = it.getOrElse(4) { "" },
-            website = it.getOrElse(5) { "" },
-            linkedinUrl = it.getOrElse(6) { "" },
-            address = it.getOrElse(7) { "" }
+            privatePhone = it.getOrElse(3) { "" },
+            workPhone = it.getOrElse(4) { "" },
+            privateEmail = it.getOrElse(5) { "" },
+            workEmail = it.getOrElse(6) { "" },
+            website = it.getOrElse(7) { "" },
+            linkedinUrl = it.getOrElse(8) { "" },
+            address = it.getOrElse(9) { "" }
         )
     }
 )
@@ -405,15 +408,21 @@ private fun TopIconButton(
 private fun SavedQrCard(
     selectedPanel: QrPanel,
     savedContact: ContactDraft,
-    savedLinkedinUri: String,
-    savedWhatsappUri: String
+    savedLinkedinContent: String,
+    savedWhatsappContent: String
 ) {
     val savedContactQr = remember(savedContact) {
-        if (savedContact.fullName.isBlank() && savedContact.phone.isBlank() && savedContact.email.isBlank()) {
+        if (isContactDraftEmpty(savedContact)) {
             null
         } else {
             generateQrBitmap(buildVCard(savedContact), 900)
         }
+    }
+    val savedLinkedinQr = remember(savedLinkedinContent) {
+        savedLinkedinContent.takeIf { it.isNotBlank() }?.let { generateQrBitmap(it, 900) }
+    }
+    val savedWhatsappQr = remember(savedWhatsappContent) {
+        savedWhatsappContent.takeIf { it.isNotBlank() }?.let { generateQrBitmap(it, 900) }
     }
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -448,11 +457,11 @@ private fun SavedQrCard(
                     }
                 }
                 QrPanel.LINKEDIN -> {
-                    if (savedLinkedinUri.isBlank()) {
+                    if (savedLinkedinQr == null) {
                         EmptyQrState("No saved LinkedIn QR", "Use the link at the bottom to upload and save one.")
                     } else {
                         Image(
-                            painter = rememberAsyncImagePainter(savedLinkedinUri),
+                            bitmap = savedLinkedinQr.asImageBitmap(),
                             contentDescription = "Saved LinkedIn QR",
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
                             contentScale = ContentScale.FillWidth
@@ -460,11 +469,11 @@ private fun SavedQrCard(
                     }
                 }
                 QrPanel.WHATSAPP -> {
-                    if (savedWhatsappUri.isBlank()) {
+                    if (savedWhatsappQr == null) {
                         EmptyQrState("No saved WhatsApp QR", "Use the link at the bottom to upload and save one.")
                     } else {
                         Image(
-                            painter = rememberAsyncImagePainter(savedWhatsappUri),
+                            bitmap = savedWhatsappQr.asImageBitmap(),
                             contentDescription = "Saved WhatsApp QR",
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
                             contentScale = ContentScale.FillWidth
@@ -481,8 +490,8 @@ private fun EditorWindow(
     selectedPanel: QrPanel,
     draftContact: ContactDraft,
     onDraftContactChange: (ContactDraft) -> Unit,
-    draftLinkedinUri: String,
-    draftWhatsappUri: String,
+    draftLinkedinContent: String,
+    draftWhatsappContent: String,
     onClose: () -> Unit,
     onContactSave: () -> Unit,
     onLinkedinPick: () -> Unit,
@@ -491,6 +500,12 @@ private fun EditorWindow(
     onWhatsappSave: () -> Unit,
     onMissingApp: (String) -> Unit
 ) {
+    val saveEnabled = when (selectedPanel) {
+        QrPanel.CONTACT -> !isContactDraftEmpty(draftContact)
+        QrPanel.LINKEDIN -> draftLinkedinContent.isNotBlank()
+        QrPanel.WHATSAPP -> draftWhatsappContent.isNotBlank()
+    }
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -499,12 +514,45 @@ private fun EditorWindow(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            Scaffold { innerPadding ->
+            Scaffold(
+                bottomBar = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onClose,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                when (selectedPanel) {
+                                    QrPanel.CONTACT -> onContactSave()
+                                    QrPanel.LINKEDIN -> onLinkedinSave()
+                                    QrPanel.WHATSAPP -> onWhatsappSave()
+                                }
+                            },
+                            enabled = saveEnabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Save, contentDescription = null)
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Save QR")
+                        }
+                    }
+                }
+            ) { innerPadding ->
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    contentPadding = PaddingValues(20.dp),
+                    contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     item {
@@ -532,27 +580,24 @@ private fun EditorWindow(
                         when (selectedPanel) {
                             QrPanel.CONTACT -> ContactEditorPanel(
                                 draft = draftContact,
-                                onDraftChange = onDraftContactChange,
-                                onSave = onContactSave
+                                onDraftChange = onDraftContactChange
                             )
                             QrPanel.LINKEDIN -> ImportedQrEditorPanel(
                                 title = "LinkedIn QR",
-                                description = "Upload your LinkedIn QR image here, then save it to replace the stored QR.",
+                                description = "Upload your LinkedIn QR image here. The app will read the QR and recreate it before saving.",
                                 packageName = "com.linkedin.android",
                                 appName = "LinkedIn",
-                                draftImageUri = draftLinkedinUri,
+                                draftQrContent = draftLinkedinContent,
                                 onPickImage = onLinkedinPick,
-                                onSave = onLinkedinSave,
                                 onMissingApp = { onMissingApp("LinkedIn") }
                             )
                             QrPanel.WHATSAPP -> ImportedQrEditorPanel(
                                 title = "WhatsApp QR",
-                                description = "Upload your WhatsApp QR image here, then save it to replace the stored QR.",
+                                description = "Upload your WhatsApp QR image here. The app will read the QR and recreate it before saving.",
                                 packageName = "com.whatsapp",
                                 appName = "WhatsApp",
-                                draftImageUri = draftWhatsappUri,
+                                draftQrContent = draftWhatsappContent,
                                 onPickImage = onWhatsappPick,
-                                onSave = onWhatsappSave,
                                 onMissingApp = { onMissingApp("WhatsApp") }
                             )
                         }
@@ -566,11 +611,10 @@ private fun EditorWindow(
 @Composable
 private fun ContactEditorPanel(
     draft: ContactDraft,
-    onDraftChange: (ContactDraft) -> Unit,
-    onSave: () -> Unit
+    onDraftChange: (ContactDraft) -> Unit
 ) {
     val draftQr = remember(draft) {
-        if (draft.fullName.isBlank() && draft.phone.isBlank() && draft.email.isBlank()) {
+        if (isContactDraftEmpty(draft)) {
             null
         } else {
             generateQrBitmap(buildVCard(draft), 900)
@@ -588,8 +632,10 @@ private fun ContactEditorPanel(
             LabeledField(draft.fullName, { onDraftChange(draft.copy(fullName = it)) }, "Full name", Icons.Outlined.PersonOutline)
             LabeledField(draft.jobTitle, { onDraftChange(draft.copy(jobTitle = it)) }, "Job title", Icons.Outlined.WorkOutline)
             LabeledField(draft.company, { onDraftChange(draft.copy(company = it)) }, "Company", Icons.Outlined.WorkOutline)
-            LabeledField(draft.phone, { onDraftChange(draft.copy(phone = it)) }, "Phone number", Icons.Outlined.PhoneAndroid, KeyboardType.Phone)
-            LabeledField(draft.email, { onDraftChange(draft.copy(email = it)) }, "Email", Icons.Outlined.MailOutline, KeyboardType.Email)
+            LabeledField(draft.privatePhone, { onDraftChange(draft.copy(privatePhone = it)) }, "Private phone", Icons.Outlined.PhoneAndroid, KeyboardType.Phone)
+            LabeledField(draft.workPhone, { onDraftChange(draft.copy(workPhone = it)) }, "Work phone", Icons.Outlined.PhoneAndroid, KeyboardType.Phone)
+            LabeledField(draft.privateEmail, { onDraftChange(draft.copy(privateEmail = it)) }, "Private email", Icons.Outlined.MailOutline, KeyboardType.Email)
+            LabeledField(draft.workEmail, { onDraftChange(draft.copy(workEmail = it)) }, "Work email", Icons.Outlined.MailOutline, KeyboardType.Email)
             LabeledField(draft.website, { onDraftChange(draft.copy(website = it)) }, "Website", Icons.Outlined.Language)
             LabeledField(draft.linkedinUrl, { onDraftChange(draft.copy(linkedinUrl = it)) }, "LinkedIn URL", Icons.Outlined.WorkOutline)
             OutlinedTextField(
@@ -613,12 +659,6 @@ private fun ContactEditorPanel(
                     contentScale = ContentScale.FillWidth
                 )
             }
-
-            Button(onClick = onSave) {
-                Icon(Icons.Outlined.Save, contentDescription = null)
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Save QR")
-            }
         }
     }
 }
@@ -629,12 +669,14 @@ private fun ImportedQrEditorPanel(
     description: String,
     packageName: String,
     appName: String,
-    draftImageUri: String,
+    draftQrContent: String,
     onPickImage: () -> Unit,
-    onSave: () -> Unit,
     onMissingApp: () -> Unit
 ) {
     val context = LocalContext.current
+    val draftQrBitmap = remember(draftQrContent) {
+        draftQrContent.takeIf { it.isNotBlank() }?.let { generateQrBitmap(it, 900) }
+    }
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
@@ -650,21 +692,15 @@ private fun ImportedQrEditorPanel(
                 Text("Upload QR Image")
             }
 
-            if (draftImageUri.isBlank()) {
-                EmptyQrState("No draft QR yet", "Upload an image, then save it to keep this QR until you replace it.")
+            if (draftQrBitmap == null) {
+                EmptyQrState("No draft QR yet", "Upload an image containing a QR code. The app will decode it and recreate the QR for saving.")
             } else {
                 Image(
-                    painter = rememberAsyncImagePainter(draftImageUri),
+                    bitmap = draftQrBitmap.asImageBitmap(),
                     contentDescription = "$title draft QR",
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
                     contentScale = ContentScale.FillWidth
                 )
-            }
-
-            Button(onClick = onSave, enabled = draftImageUri.isNotBlank()) {
-                Icon(Icons.Outlined.Save, contentDescription = null)
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Save QR")
             }
 
             TextButton(
@@ -740,8 +776,10 @@ private fun buildVCard(draft: ContactDraft): String {
         if (draft.fullName.isNotBlank()) add("FN:${escapeVCard(draft.fullName)}")
         if (draft.company.isNotBlank()) add("ORG:${escapeVCard(draft.company)}")
         if (draft.jobTitle.isNotBlank()) add("TITLE:${escapeVCard(draft.jobTitle)}")
-        if (draft.phone.isNotBlank()) add("TEL;TYPE=CELL:${escapeVCard(draft.phone)}")
-        if (draft.email.isNotBlank()) add("EMAIL:${escapeVCard(draft.email)}")
+        if (draft.privatePhone.isNotBlank()) add("TEL;TYPE=CELL,HOME:${escapeVCard(draft.privatePhone)}")
+        if (draft.workPhone.isNotBlank()) add("TEL;TYPE=WORK:${escapeVCard(draft.workPhone)}")
+        if (draft.privateEmail.isNotBlank()) add("EMAIL;TYPE=HOME:${escapeVCard(draft.privateEmail)}")
+        if (draft.workEmail.isNotBlank()) add("EMAIL;TYPE=WORK:${escapeVCard(draft.workEmail)}")
         if (draft.website.isNotBlank()) add("URL:${escapeVCard(draft.website)}")
         if (draft.linkedinUrl.isNotBlank()) add("URL:${escapeVCard(draft.linkedinUrl)}")
         if (draft.address.isNotBlank()) add("ADR:;;${escapeVCard(draft.address)};;;;")
@@ -757,6 +795,31 @@ private fun escapeVCard(value: String): String {
         .replace(";", "\\;")
         .replace(",", "\\,")
         .replace("\n", "\\n")
+}
+
+private fun isContactDraftEmpty(draft: ContactDraft): Boolean {
+    return draft.fullName.isBlank() &&
+        draft.jobTitle.isBlank() &&
+        draft.company.isBlank() &&
+        draft.privatePhone.isBlank() &&
+        draft.workPhone.isBlank() &&
+        draft.privateEmail.isBlank() &&
+        draft.workEmail.isBlank() &&
+        draft.website.isBlank() &&
+        draft.linkedinUrl.isBlank() &&
+        draft.address.isBlank()
+}
+
+private fun decodeQrFromUri(context: Context, source: Uri): String? {
+    val bitmap = context.contentResolver.openInputStream(source)?.use(BitmapFactory::decodeStream) ?: return null
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val sourcePixels = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+    val binaryBitmap = com.google.zxing.BinaryBitmap(HybridBinarizer(sourcePixels))
+
+    return runCatching {
+        MultiFormatReader().decode(binaryBitmap).text
+    }.getOrNull()
 }
 
 private fun generateQrBitmap(content: String, size: Int): Bitmap {
